@@ -1,1 +1,22 @@
-# maki-tikfinity
+# Maki · TikFinity Studio
+
+App personal de escritorio para Windows, conectada al Event API local de TikFinity en `ws://127.0.0.1:21213/`.
+
+## Instalación
+
+Descarga `MakiTikFinity-Setup-1.4.0.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
+
+## Actualizaciones
+
+Maki revisa la versión estable publicada en GitHub. Cuando haya una nueva versión, pulsa **Buscar actualizaciones** y acepta la instalación. El actualizador descarga el ZIP de la aplicación, prepara los archivos y reinicia Maki en la carpeta instalada. El instalador `.exe` es para la primera instalación; las actualizaciones usan el ZIP.
+
+## Conexión
+
+Abre TikFinity Desktop en esta computadora y pulsa **Conectar**. El botón **Evento de prueba** agrega un evento local para revisar la interfaz sin estar en vivo; los eventos reales se reciben desde TikFinity.
+
+## Desarrollo
+
+- Windows y Python 3.10 o posterior.
+- Paquetes: `pip install -r requirements.txt`.
+- Compilación portable: `python -m PyInstaller --noconfirm --windowed --onedir --name MakiTikFinity --icon maki.ico --add-data "maki.ico;." app.py`.
+- Compilación del instalador: instala Inno Setup y compila `MakiTikFinity.iss` desde esta carpeta.
