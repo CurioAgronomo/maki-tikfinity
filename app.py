@@ -20,7 +20,7 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 # Set this to "owner/repository" after creating the GitHub repository.
 GITHUB_REPOSITORY = "CurioAgronomo/maki-tikfinity"
 BG = "#08110e"
@@ -46,6 +46,9 @@ class TikfinityDesk:
         self.connected = False
         self.events = 0
         self.latest_update = None
+        self.update_checking = False
+        self.toast_timer = None
+        self.active_section = "control"
         self.build()
         self.root.after(120, self.poll)
         self.root.after(33, self.animate_status)
@@ -74,16 +77,19 @@ class TikfinityDesk:
         self.label(names, "MAKI", 12, TEXT, "bold").pack(anchor="w")
         self.label(names, "TIKFINITY", 8, ACCENT, "bold").pack(anchor="w")
         self.label(rail, "STUDIO", 8, MUTED, "bold").pack(anchor="w", padx=21, pady=(0, 10))
-        for glyph, text, active in (("◈", "Centro de control", True), ("◉", "Conexión", False), ("▤", "Actividad", False)):
-            item = tk.Frame(rail, bg="#1a2a20" if active else "#0c1511", padx=12, pady=10)
+        self.nav_buttons = {}
+        for key, glyph, text in (("control", "◈", "Centro de control"), ("connection", "◉", "Conexión"), ("activity", "▤", "Actividad")):
+            item = tk.Button(rail, text=f"{glyph}   {text}", anchor="w", command=lambda section=key: self.show_section(section),
+                             bg="#1a2a20" if key == "control" else "#0c1511",
+                             fg=TEXT if key == "control" else MUTED,
+                             activebackground="#203526", activeforeground=TEXT,
+                             relief="flat", bd=0, padx=14, pady=11,
+                             font=("Segoe UI", 9, "bold" if key == "control" else "normal"), cursor="hand2")
             item.pack(fill="x", padx=10, pady=2)
-            tk.Label(item, text=glyph, bg=item["bg"], fg=ACCENT if active else MUTED,
-                     font=("Segoe UI Symbol", 12, "bold")).pack(side="left", padx=(3, 10))
-            tk.Label(item, text=text, bg=item["bg"], fg=TEXT if active else MUTED,
-                     font=("Segoe UI", 9, "bold" if active else "normal")).pack(side="left")
+            self.nav_buttons[key] = item
         spacer = tk.Frame(rail, bg="#0c1511"); spacer.pack(fill="both", expand=True)
-        self.button(rail, "↻  Buscar actualizaciones", self.check_updates, CARD, ACCENT).pack(
-            fill="x", padx=10, pady=(0, 12))
+        self.update_button = self.button(rail, "↻  Buscar actualizaciones", self.check_updates, CARD, ACCENT)
+        self.update_button.pack(fill="x", padx=10, pady=(0, 12))
         tk.Frame(rail, bg=ACCENT, height=2).pack(fill="x", padx=17)
         self.label(rail, f"BUILD  {APP_VERSION}", 8, MUTED, "bold").pack(anchor="w", padx=20, pady=(10, 20))
 
@@ -92,15 +98,17 @@ class TikfinityDesk:
         top = tk.Frame(page, bg=BG); top.pack(fill="x", pady=(0, 17))
         titlebox = tk.Frame(top, bg=BG); titlebox.pack(side="left")
         self.label(titlebox, "CONTROL ROOM  /  LIVE TOOLS", 9, ACCENT, "bold").pack(anchor="w")
-        self.label(titlebox, "Tu directo, bajo control.", 22, TEXT, "bold").pack(anchor="w", pady=(3, 0))
-        self.update_indicator = tk.Label(top, text="", bg=BG, fg=ACCENT, font=("Segoe UI", 9, "bold"))
-        self.update_indicator.pack(side="right", padx=(14, 0))
+        self.page_title = self.label(titlebox, "Tu directo, bajo control.", 22, TEXT, "bold")
+        self.page_title.pack(anchor="w", pady=(3, 0))
         self.status = tk.Label(top, text="●  DESCONECTADO", bg="#2b2617", fg=ACCENT,
                                font=("Segoe UI", 9, "bold"), padx=13, pady=9)
         self.status.pack(side="right", pady=5)
 
-        hero = tk.Frame(page, bg=PANEL, padx=22, pady=17,
+        content = tk.Frame(page, bg=BG)
+        content.pack(fill="both", expand=True)
+        hero = tk.Frame(content, bg=PANEL, padx=22, pady=17,
                         highlightthickness=1, highlightbackground=EDGE)
+        self.connection_panel = hero
         hero.pack(fill="x", pady=(0, 12))
         hero_top = tk.Frame(hero, bg=PANEL); hero_top.pack(fill="x")
         copy = tk.Frame(hero_top, bg=PANEL); copy.pack(side="left", fill="x", expand=True)
@@ -108,7 +116,8 @@ class TikfinityDesk:
         self.label(copy, "Conecta con TikFinity", 19, TEXT, "bold").pack(anchor="w", pady=(4, 2))
         self.label(copy, "Recibe eventos en tiempo real desde TikFinity Desktop.", 9, MUTED).pack(anchor="w")
         controls = tk.Frame(hero_top, bg=PANEL); controls.pack(side="right", padx=(12, 0))
-        self.button(controls, "Conectar", self.connect, ACCENT, "#172014").pack(side="left", padx=4)
+        self.connect_button = self.button(controls, "Conectar", self.connect, ACCENT, "#172014")
+        self.connect_button.pack(side="left", padx=4)
         self.button(controls, "Desconectar", self.disconnect, CARD, TEXT).pack(side="left", padx=4)
         endpoint_row = tk.Frame(hero, bg=PANEL); endpoint_row.pack(fill="x", pady=(14, 0))
         self.label(endpoint_row, "GATEWAY", 8, MUTED, "bold").pack(side="left", padx=(0, 10))
@@ -118,20 +127,23 @@ class TikfinityDesk:
         self.ambient = tk.Canvas(hero, height=4, bg=PANEL, bd=0, highlightthickness=0)
         self.ambient.pack(fill="x", pady=(13, 0))
 
-        row = tk.Frame(page, bg=BG); row.pack(fill="x", pady=(0, 12))
+        row = tk.Frame(content, bg=BG); row.pack(fill="x", pady=(0, 12))
+        self.metrics_panel = row
         self.metric(row, "EVENTOS DE SESIÓN", "0", "SEÑALES RECIBIDAS", "events", "◉")
         self.metric(row, "ESTADO DEL GATEWAY", "Desconectado", "ESPERANDO CONEXIÓN", "state", "⌁")
         self.metric(row, "MODO DE PRUEBA", "Disponible", "SIMULACIÓN LOCAL · SIN LIVE", "test", "✧")
 
-        tools = tk.Frame(page, bg=BG); tools.pack(fill="x", pady=(0, 12))
+        tools = tk.Frame(content, bg=BG); tools.pack(fill="x", pady=(0, 12))
+        self.quick_panel = tools
         self.label(tools, "QUICK ACTIONS", 8, MUTED, "bold").pack(side="left", padx=(1, 11))
         self.button(tools, "＋  Lanzar evento de prueba",
                     lambda: self.add_event("chat", {"user": "Maki", "comment": "¡Probando la conexión!"}),
                     CARD, TEXT).pack(side="left", padx=(0, 7))
 
-        bottom = tk.Frame(page, bg=PANEL, padx=14, pady=12,
+        bottom = tk.Frame(content, bg=PANEL, padx=14, pady=12,
                           highlightthickness=1, highlightbackground=EDGE)
         bottom.pack(fill="both", expand=True)
+        self.activity_panel = bottom
         head = tk.Frame(bottom, bg=PANEL); head.pack(fill="x", pady=(0, 10))
         section = tk.Frame(head, bg=PANEL); section.pack(side="left")
         self.label(section, "02  /  EVENT FEED", 8, ACCENT, "bold").pack(anchor="w")
@@ -159,7 +171,43 @@ class TikfinityDesk:
         foot = tk.Frame(page, bg=BG); foot.pack(fill="x", pady=(9, 0))
         tk.Label(foot, text="◆", bg=BG, fg=ACCENT, font=("Segoe UI", 8)).pack(side="left", padx=(2, 7))
         self.label(foot, "ENTORNO LOCAL  ·  PREPARADO PARA CREAR", 8, MUTED, "bold").pack(side="left")
+        self.toast = tk.Frame(self.root, bg=PANEL, padx=14, pady=11,
+                              highlightthickness=1, highlightbackground=ACCENT)
+        toast_head = tk.Frame(self.toast, bg=PANEL); toast_head.pack(fill="x")
+        self.toast_title = tk.Label(toast_head, text="", bg=PANEL, fg=ACCENT,
+                                    font=("Segoe UI", 10, "bold"), anchor="w")
+        self.toast_title.pack(side="left", fill="x", expand=True)
+        tk.Button(toast_head, text="×", command=self.hide_toast, bg=PANEL, fg=MUTED,
+                  activebackground=PANEL, activeforeground=TEXT, relief="flat", bd=0,
+                  font=("Segoe UI", 12, "bold"), cursor="hand2").pack(side="right", padx=(10, 0))
+        self.toast_message = tk.Label(self.toast, text="", bg=PANEL, fg=TEXT,
+                                      font=("Segoe UI", 9), justify="left", anchor="w", wraplength=340)
+        self.toast_message.pack(fill="x", pady=(4, 0))
         self.root.bind("<Return>", lambda _e: self.connect())
+
+    def show_section(self, section):
+        for widget in (self.connection_panel, self.metrics_panel, self.quick_panel, self.activity_panel):
+            widget.pack_forget()
+        for key, button in self.nav_buttons.items():
+            button.config(bg="#1a2a20" if key == section else "#0c1511",
+                          fg=TEXT if key == section else MUTED,
+                          font=("Segoe UI", 9, "bold" if key == section else "normal"))
+        if section == "control":
+            self.connection_panel.pack(fill="x", pady=(0, 12))
+            self.metrics_panel.pack(fill="x", pady=(0, 12))
+            self.quick_panel.pack(fill="x", pady=(0, 12))
+            self.activity_panel.pack(fill="both", expand=True)
+            self.page_title.config(text="Tu directo, bajo control.")
+        elif section == "connection":
+            self.connection_panel.pack(fill="x", pady=(0, 12))
+            self.metrics_panel.pack(fill="x", pady=(0, 12))
+            self.quick_panel.pack(fill="x", pady=(0, 12))
+            self.page_title.config(text="Conexión con TikFinity")
+            self.connect_button.focus_set()
+        else:
+            self.activity_panel.pack(fill="both", expand=True)
+            self.page_title.config(text="Actividad del directo")
+            self.table.focus_set()
 
     def animate_status(self):
         pulse = (1 - math.cos(time.monotonic() * math.tau / 2.8)) / 2
@@ -169,8 +217,6 @@ class TikfinityDesk:
             self.status.config(fg=self.blend(ACCENT, "#fff0bc", pulse))
         self.root.title(f"Maki · TikFinity Studio  ·  v{APP_VERSION}")
         self.brand_mark.config(bg=self.blend("#203526", "#2b4630", pulse))
-        if self.latest_update:
-            self.update_indicator.config(fg=self.blend(GREEN, "#c4f6d3", pulse))
         width = max(self.ambient.winfo_width(), 1)
         self._shine = (time.monotonic() * 92) % (width + 100) - 50
         self.ambient.delete("all")
@@ -218,26 +264,31 @@ class TikfinityDesk:
         b.bind("<ButtonRelease-1>", lambda _e: b.after(70, lambda: b.winfo_exists() and b.config(fg=hover_fg)))
         return b
 
-    def check_updates(self):
+    def check_updates(self, notify=True):
         if self.latest_update:
             from tkinter import messagebox
             if messagebox.askyesno("Actualización disponible", f"Está disponible Maki {self.latest_update['version']}. ¿Descargarla e instalarla ahora?"):
+                self.update_button.config(text="Descargando…", state="disabled")
+                self.show_notification("Actualizando Maki", "Descargando la nueva versión. Maki se cerrará y volverá a abrir al terminar.", ACCENT, 0)
                 self.add_event("actualización", {"message": "Descargando e instalando…"})
                 threading.Thread(target=self.install_update, args=(self.latest_update,), daemon=True).start()
             return
         if not GITHUB_REPOSITORY:
-            self.update_indicator.config(text="Actualizador sin configurar", fg=MUTED)
+            self.show_notification("Actualizador sin configurar", "No se encontró el repositorio de versiones de Maki.", MUTED)
             return
-        self.update_indicator.config(text="Buscando…", fg=MUTED)
+        if self.update_checking:
+            return
+        self.update_checking = True
+        self.update_button.config(text="Comprobando…", state="disabled")
         self.add_event("actualización", {"message": "Buscando una versión nueva…"})
-        threading.Thread(target=self.fetch_release, daemon=True).start()
+        threading.Thread(target=self.fetch_release, args=(notify,), daemon=True).start()
 
     def schedule_update_check(self):
         self.latest_update = None
-        self.check_updates()
+        self.check_updates(notify=False)
         self.root.after(60 * 60 * 1000, self.schedule_update_check)
 
-    def fetch_release(self):
+    def fetch_release(self, notify=True):
         api = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
         request = urllib.request.Request(api, headers={"Accept": "application/vnd.github+json", "User-Agent": "MakiTikFinity"})
         try:
@@ -248,7 +299,7 @@ class TikfinityDesk:
                 try: return tuple(int(part) for part in value.split("."))
                 except ValueError: return (0,)
             if not version or version_key(version) <= version_key(APP_VERSION):
-                self.messages.put(("up_to_date", None)); return
+                self.messages.put(("up_to_date", notify)); return
             assets = [a for a in release.get("assets", [])
                       if a.get("name", "").lower().startswith("makitikfinity")
                       and a.get("name", "").lower().endswith((".zip", ".exe"))]
@@ -257,10 +308,29 @@ class TikfinityDesk:
             if asset is None:
                 asset = next((a for a in assets if a.get("name", "").lower().endswith(".exe")), None)
             if not asset:
-                self.messages.put(("update_info", f"La versión {version} está publicada, pero no incluye el instalable de Maki.")); return
-            self.messages.put(("update_available", {"version": version, "url": asset["browser_download_url"], "filename": asset["name"]}))
+                self.messages.put(("update_info", {"message": f"La versión {version} está publicada, pero no incluye el instalable de Maki.", "notify": notify})); return
+            self.messages.put(("update_available", {"version": version, "url": asset["browser_download_url"], "filename": asset["name"], "notify": notify}))
         except Exception as exc:
-            self.messages.put(("update_info", f"No se pudo comprobar: {exc}"))
+            self.messages.put(("update_info", {"message": str(exc), "notify": notify}))
+
+    def show_notification(self, title, message, color=ACCENT, duration=5000):
+        if self.toast_timer:
+            try: self.root.after_cancel(self.toast_timer)
+            except tk.TclError: pass
+            self.toast_timer = None
+        self.toast_title.config(text=title, fg=color)
+        self.toast_message.config(text=message)
+        self.toast.config(highlightbackground=color)
+        self.toast.place(relx=1.0, x=-18, y=18, anchor="ne")
+        if duration:
+            self.toast_timer = self.root.after(duration, self.hide_toast)
+
+    def hide_toast(self):
+        if self.toast_timer:
+            try: self.root.after_cancel(self.toast_timer)
+            except tk.TclError: pass
+            self.toast_timer = None
+        self.toast.place_forget()
 
     def install_update(self, info):
         if not getattr(sys, "frozen", False):
@@ -323,7 +393,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.root.destroy()
         except Exception as exc:
-            self.add_event("actualización", {"message": f"No se pudo instalar: {exc}"})
+            self.messages.put(("update_install_error", str(exc)))
 
     def connect(self):
         if self.connected: return
@@ -370,15 +440,30 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                 self.add_event("sistema", {"message": "Conexión con TikFinity establecida"})
             elif kind == "event": self.add_event(data.get("event", "evento"), data.get("data", data))
             elif kind == "update_info":
-                self.update_indicator.config(text="No se pudo comprobar", fg=MUTED)
-                self.add_event("actualización", {"message": data})
+                self.update_checking = False
+                self.update_button.config(text="↻  Buscar actualizaciones", state="normal")
+                message = data.get("message", "No se pudo comprobar la versión de Maki.")
+                if data.get("notify", True):
+                    self.show_notification("No se pudo comprobar", message, MUTED)
+                self.add_event("actualización", {"message": message})
+            elif kind == "update_install_error":
+                self.update_button.config(text="⬇  Actualizar", state="normal")
+                self.show_notification("No se pudo instalar", data, "#ff9b91", 8000)
+                self.add_event("actualización", {"message": f"No se pudo instalar: {data}"})
             elif kind == "up_to_date":
+                self.update_checking = False
                 self.latest_update = None
-                self.update_indicator.config(text="✓ Maki está actualizada", fg=GREEN)
+                self.update_button.config(text="↻  Buscar actualizaciones", state="normal")
+                if data:
+                    self.show_notification("Maki está actualizada", f"Ya tienes la versión {APP_VERSION}.", GREEN)
+                    self.add_event("actualización", {"message": f"Maki {APP_VERSION} está actualizada."})
             elif kind == "update_available":
+                self.update_checking = False
                 self.latest_update = data
-                self.update_indicator.config(text=f"● Nueva versión {data['version']}", fg=GREEN)
-                self.add_event("actualización", {"message": f"Maki {data['version']} está disponible. Pulsa Buscar actualizaciones para instalarla."})
+                self.update_button.config(text="⬇  Actualizar", state="normal")
+                if data.get("notify", True):
+                    self.show_notification("Actualización disponible", f"Maki {data['version']} está lista. Pulsa Actualizar para instalarla.", GREEN, 8000)
+                self.add_event("actualización", {"message": f"Maki {data['version']} está disponible. Pulsa Actualizar para instalarla."})
             elif kind == "error":
                 self.state_value.config(text="Sin conexión")
                 self.state_caption.config(text="TIKFINITY NO RESPONDE", fg="#ff9b91")

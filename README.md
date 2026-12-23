@@ -4,7 +4,7 @@ App personal de escritorio para Windows, conectada al Event API local de TikFini
 
 ## Instalación
 
-Descarga `MakiTikFinity-Setup-1.4.0.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
+Descarga `MakiTikFinity-Setup-1.5.0.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
 
 ## Actualizaciones
 

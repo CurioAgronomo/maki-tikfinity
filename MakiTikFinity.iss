@@ -1,5 +1,5 @@
 #define AppName "Maki TikFinity"
-#define AppVersion "1.4.0"
+#define AppVersion "1.5.0"
 #define AppPublisher "CurioAgronomo"
 #define AppExeName "MakiTikFinity.exe"
 
@@ -15,8 +15,8 @@ PrivilegesRequired=lowest
 WizardStyle=modern
 SetupIconFile=maki.ico
 UninstallDisplayIcon={app}\{#AppExeName}
-OutputDir=dist_v140
-OutputBaseFilename=MakiTikFinity-Setup-1.4.0
+OutputDir=dist_v150
+OutputBaseFilename=MakiTikFinity-Setup-1.5.0
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64
