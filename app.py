@@ -1,7 +1,11 @@
 import json
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import math
 import os
 import queue
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,9 +14,11 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+import uuid
+import webbrowser
 import tkinter as tk
 from datetime import datetime
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 try:
     import websocket
@@ -20,7 +26,12 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
+WIDGET_BASE_PORT = 8766
+OWNER_WIDGET_DIRECTORY = os.path.join(
+    os.path.expanduser("~"), "Documents", "Codex", "2026-12-07", "mak", "outputs", "REY-TREX-Widget")
+USER_WIDGETS_DIRECTORY = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "MakiTikFinity", "Widgets")
 # Set this to "owner/repository" after creating the GitHub repository.
 GITHUB_REPOSITORY = "CurioAgronomo/maki-tikfinity"
 BG = "#08110e"
@@ -49,6 +60,11 @@ class TikfinityDesk:
         self.update_checking = False
         self.toast_timer = None
         self.active_section = "control"
+        self.is_owner = all(os.path.isfile(os.path.join(OWNER_WIDGET_DIRECTORY, path)) for path in
+                            ("index.html", "assets/personaje.png", "assets/rey-trex-logo.png", "assets/trex-fruit.webp"))
+        self.widget_items = self.load_widgets()
+        self.widget_servers = {}
+        self.widget_ui = {}
         self.build()
         self.root.after(120, self.poll)
         self.root.after(33, self.animate_status)
@@ -59,6 +75,21 @@ class TikfinityDesk:
     def label(self, parent, text, size=11, color=TEXT, weight="normal"):
         return tk.Label(parent, text=text, bg=parent["bg"], fg=color,
                         font=("Segoe UI", size, weight))
+
+    def load_widgets(self):
+        items = []
+        if self.is_owner:
+            items.append({"id": "owner-rey-trex", "name": "REY-TREX Widget",
+                          "path": OWNER_WIDGET_DIRECTORY, "owner": True,
+                          "detail": "Tu overlay personal: regalos, follows, shares y likes."})
+        if os.path.isdir(USER_WIDGETS_DIRECTORY):
+            for name in sorted(os.listdir(USER_WIDGETS_DIRECTORY), key=str.casefold):
+                folder = os.path.join(USER_WIDGETS_DIRECTORY, name)
+                if os.path.isdir(folder) and os.path.isfile(os.path.join(folder, "index.html")):
+                    items.append({"id": name, "name": name.replace("_", " ").replace("-", " ").title(),
+                                  "path": folder, "owner": False,
+                                  "detail": "Widget añadido a tu biblioteca local."})
+        return items
 
     def build(self):
         shell = tk.Frame(self.root, bg=BG)
@@ -134,7 +165,7 @@ class TikfinityDesk:
         controls = tk.Frame(hero_top, bg=PANEL); controls.pack(side="right", padx=(12, 0))
         self.connect_button = self.button(controls, "Conectar", self.connect, ACCENT, "#172014")
         self.connect_button.pack(side="left", padx=4)
-        self.button(controls, "Desconectar", self.disconnect, CARD, TEXT).pack(side="left", padx=4)
+        self.disconnect_button = self.button(controls, "Desconectar", self.disconnect, CARD, TEXT)
         endpoint_row = tk.Frame(hero, bg=PANEL); endpoint_row.pack(fill="x", pady=(14, 0))
         self.label(endpoint_row, "GATEWAY", 8, MUTED, "bold").pack(side="left", padx=(0, 10))
         self.endpoint = tk.Label(endpoint_row, text=URL, bg="#0b1410", fg="#c3d4c7",
@@ -162,29 +193,28 @@ class TikfinityDesk:
         widget_titles = tk.Frame(widget_header, bg=BG); widget_titles.pack(side="left")
         self.label(widget_titles, "03  /  OVERLAY WORKSHOP", 8, ACCENT, "bold").pack(anchor="w")
         self.label(widget_titles, "Tus widgets", 19, TEXT, "bold").pack(anchor="w", pady=(3, 0))
-        tk.Label(widget_header, text="0 ACTIVOS", bg="#17251b", fg=GREEN,
-                 font=("Segoe UI", 8, "bold"), padx=10, pady=7).pack(side="right", pady=(10, 0))
-        widget_intro = tk.Frame(widgets, bg=PANEL, padx=20, pady=18,
-                                highlightthickness=1, highlightbackground=EDGE)
-        widget_intro.pack(fill="x", pady=(0, 12))
-        self.label(widget_intro, "✦", 19, ACCENT, "bold").pack(anchor="w")
-        self.label(widget_intro, "Tu espacio creativo empieza aquí", 15, TEXT, "bold").pack(anchor="w", pady=(4, 3))
-        self.label(widget_intro, "Desde aquí podrás administrar overlays para TikTok LIVE. Primero conecta TikFinity para preparar la base.", 9, MUTED).pack(anchor="w")
-        self.button(widget_intro, "◉  Ir a conexión", lambda: self.show_section("connection"), CARD, TEXT).pack(anchor="w", pady=(13, 0))
-        catalog = tk.Frame(widgets, bg=BG); catalog.pack(fill="both", expand=True)
-        self.widget_cards = []
-        for glyph, name, detail in (("✧", "Alertas de LIVE", "Regalos, likes y seguidores"),
-                                    ("▤", "Chat en pantalla", "Mensajes recientes del directo"),
-                                    ("◈", "Meta de regalos", "Progreso hacia una meta del LIVE")):
-            card = tk.Frame(catalog, bg=PANEL, padx=15, pady=14,
-                            highlightthickness=1, highlightbackground=EDGE)
-            card.pack(side="left", fill="both", expand=True, padx=(0, 9))
-            self.label(card, glyph, 16, ACCENT, "bold").pack(anchor="w")
-            self.label(card, name, 11, TEXT, "bold").pack(anchor="w", pady=(8, 3))
-            self.label(card, detail, 8, MUTED).pack(anchor="w")
-            tk.Label(card, text="EN PREPARACIÓN", bg="#242218", fg=ACCENT,
-                     font=("Segoe UI", 7, "bold"), padx=8, pady=5).pack(anchor="w", pady=(12, 0))
-            self.widget_cards.append(card)
+        header_actions = tk.Frame(widget_header, bg=BG); header_actions.pack(side="right", pady=(8, 0))
+        self.widget_count_label = tk.Label(header_actions, text="0 ACTIVOS", bg="#17251b", fg=MUTED,
+                                           font=("Segoe UI", 8, "bold"), padx=10, pady=7)
+        self.widget_count_label.pack(side="left", padx=(0, 8))
+        self.role_badge = tk.Label(header_actions, text="OWNER" if self.is_owner else "USUARIO",
+                                   bg="#2a2517" if self.is_owner else CARD,
+                                   fg=ACCENT if self.is_owner else MUTED,
+                                   font=("Segoe UI", 8, "bold"), padx=10, pady=7)
+        self.role_badge.pack(side="left", padx=(0, 8))
+        self.button(header_actions, "＋  Añadir widget", self.add_widget, ACCENT, "#172014").pack(side="left")
+        self.widget_list_area = tk.Frame(widgets, bg=BG)
+        self.widget_list_area.pack(fill="both", expand=True)
+        self.widget_canvas = tk.Canvas(self.widget_list_area, bg=BG, bd=0, highlightthickness=0)
+        self.widget_scrollbar = ttk.Scrollbar(self.widget_list_area, orient="vertical", command=self.widget_canvas.yview)
+        self.widget_canvas.configure(yscrollcommand=self.widget_scrollbar.set)
+        self.widget_scrollbar.pack(side="right", fill="y")
+        self.widget_canvas.pack(side="left", fill="both", expand=True)
+        self.widget_list_frame = tk.Frame(self.widget_canvas, bg=BG)
+        self.widget_canvas_window = self.widget_canvas.create_window((0, 0), window=self.widget_list_frame, anchor="nw")
+        self.widget_list_frame.bind("<Configure>", lambda _e: self.widget_canvas.configure(scrollregion=self.widget_canvas.bbox("all")))
+        self.widget_canvas.bind("<Configure>", lambda e: self.widget_canvas.itemconfigure(self.widget_canvas_window, width=e.width))
+        self.refresh_widgets()
 
         bottom = tk.Frame(content, bg=PANEL, padx=14, pady=12,
                           highlightthickness=1, highlightbackground=EDGE)
@@ -381,6 +411,147 @@ class TikfinityDesk:
             self.toast_timer = None
         self.toast.place_forget()
 
+    def refresh_widgets(self):
+        for child in self.widget_list_frame.winfo_children():
+            child.destroy()
+        self.widget_ui.clear()
+        active_count = len(self.widget_servers)
+        self.widget_count_label.config(
+            text=f"{active_count} ACTIVO" if active_count == 1 else f"{active_count} ACTIVOS",
+            fg=GREEN if active_count else MUTED)
+        if not self.widget_items:
+            empty = tk.Frame(self.widget_list_frame, bg=PANEL, padx=22, pady=22,
+                             highlightthickness=1, highlightbackground=EDGE)
+            empty.pack(fill="x", pady=(0, 10))
+            self.label(empty, "Tu biblioteca está vacía", 15, TEXT, "bold").pack(anchor="w")
+            self.label(empty, "Añade una carpeta de widget con index.html y sus archivos de imagen, estilo o script.", 9, MUTED).pack(anchor="w", pady=(5, 0))
+            return
+
+        for widget in self.widget_items:
+            widget_id = widget["id"]
+            active = widget_id in self.widget_servers
+            card = tk.Frame(self.widget_list_frame, bg=PANEL, padx=16, pady=13,
+                            highlightthickness=1,
+                            highlightbackground=ACCENT if widget["owner"] else EDGE)
+            card.pack(fill="x", pady=(0, 9))
+            top = tk.Frame(card, bg=PANEL); top.pack(fill="x")
+            copy = tk.Frame(top, bg=PANEL); copy.pack(side="left", fill="x", expand=True)
+            overline = "OWNER  /  WIDGET PERSONAL" if widget["owner"] else "TU BIBLIOTECA LOCAL"
+            self.label(copy, overline, 7, ACCENT if widget["owner"] else MUTED, "bold").pack(anchor="w")
+            self.label(copy, widget["name"], 13, TEXT, "bold").pack(anchor="w", pady=(3, 2))
+            self.label(copy, widget["detail"], 8, MUTED).pack(anchor="w")
+            status = tk.Label(top, text="● ACTIVO" if active else "● INACTIVO",
+                              bg="#14271f" if active else "#242218",
+                              fg=GREEN if active else ACCENT,
+                              font=("Segoe UI", 8, "bold"), padx=10, pady=7)
+            status.pack(side="right", padx=(10, 0), anchor="n")
+            actions = tk.Frame(card, bg=PANEL); actions.pack(fill="x", pady=(11, 0))
+            toggle = self.button(actions, "■  Desactivar" if active else "▶  Activar",
+                                 lambda wid=widget_id: self.toggle_widget(wid),
+                                 CARD if active else ACCENT, TEXT if active else "#172014")
+            toggle.pack(side="left", padx=(0, 7))
+            preview = self.button(actions, "◉  Previsualizar",
+                                  lambda wid=widget_id: self.preview_widget(wid), CARD, TEXT)
+            preview.pack(side="left", padx=(0, 7))
+            copy_url = self.button(actions, "••••••••  ·  Copiar URL",
+                                   lambda wid=widget_id: self.copy_widget_url(wid), CARD, TEXT)
+            copy_url.config(state="normal" if active else "disabled", disabledforeground=MUTED)
+            copy_url.pack(side="left")
+            self.widget_ui[widget_id] = {"status": status, "toggle": toggle, "copy": copy_url}
+
+    def add_widget(self):
+        folder = filedialog.askdirectory(parent=self.root, title="Elige la carpeta de tu widget")
+        if not folder:
+            return
+        if not os.path.isfile(os.path.join(folder, "index.html")):
+            self.show_notification("Carpeta no compatible", "El widget debe incluir un archivo index.html en la carpeta principal.", "#ff9b91", 7000)
+            return
+        os.makedirs(USER_WIDGETS_DIRECTORY, exist_ok=True)
+        base = re.sub(r"[^\w-]+", "-", os.path.basename(folder), flags=re.UNICODE).strip("-_").lower()
+        if not base:
+            base = "mi-widget"
+        folder_name = f"{base}-{uuid.uuid4().hex[:6]}"
+        destination = os.path.join(USER_WIDGETS_DIRECTORY, folder_name)
+        try:
+            shutil.copytree(folder, destination)
+        except OSError as exc:
+            self.show_notification("No se pudo añadir", str(exc), "#ff9b91", 8000)
+            return
+        self.widget_items.append({"id": folder_name, "name": os.path.basename(folder),
+                                  "path": destination, "owner": False,
+                                  "detail": "Widget añadido a tu biblioteca local."})
+        self.refresh_widgets()
+        self.show_notification("Widget añadido", "Ya puedes previsualizarlo o activarlo para TikTok LIVE Studio.", GREEN)
+
+    def widget_url(self, widget_id):
+        widget = next((item for item in self.widget_items if item["id"] == widget_id), None)
+        if not widget:
+            raise ValueError("No se encontró ese widget.")
+        port = WIDGET_BASE_PORT + self.widget_items.index(widget)
+        return f"http://127.0.0.1:{port}/index.html"
+
+    def start_widget(self, widget_id):
+        widget = next((item for item in self.widget_items if item["id"] == widget_id), None)
+        if not widget:
+            self.show_notification("Widget no disponible", "No se encontró esa carpeta de widget.", "#ff9b91")
+            return False
+        if not os.path.isfile(os.path.join(widget["path"], "index.html")):
+            self.show_notification("Falta index.html", "Vuelve a añadir la carpeta completa del widget.", "#ff9b91")
+            return False
+        if widget_id in self.widget_servers:
+            return True
+        port = WIDGET_BASE_PORT + self.widget_items.index(widget)
+        try:
+            handler = partial(SimpleHTTPRequestHandler, directory=widget["path"])
+            server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+            server.daemon_threads = True
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            self.widget_servers[widget_id] = {"server": server, "thread": worker, "port": port}
+            return True
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 10048 or getattr(exc, "errno", None) == 98:
+                detail = "El puerto local está en uso. Cierra otra copia del widget y vuelve a intentarlo."
+            else:
+                detail = f"Windows no pudo iniciar el servidor local: {exc}"
+            self.show_notification("No se pudo activar el widget", detail, "#ff9b91", 8000)
+            return False
+
+    def toggle_widget(self, widget_id):
+        if widget_id in self.widget_servers:
+            server = self.widget_servers.pop(widget_id)["server"]
+            server.shutdown()
+            server.server_close()
+            self.add_event("widget", {"message": "Widget desactivado."})
+            self.show_notification("Widget apagado", "Su enlace local ya no está disponible.", ACCENT)
+        elif self.start_widget(widget_id):
+            self.add_event("widget", {"message": "Widget activado en un servidor local."})
+            self.show_notification("Widget activo", "Ya puedes copiar su URL y agregarla como fuente Link en LIVE Studio.", GREEN)
+        self.refresh_widgets()
+
+    def preview_widget(self, widget_id):
+        if self.start_widget(widget_id):
+            try:
+                preview_url = self.widget_url(widget_id)
+                widget = next((item for item in self.widget_items if item["id"] == widget_id), None)
+                if widget and widget.get("owner"):
+                    preview_url += "?demo=1"
+                webbrowser.open(preview_url)
+            except Exception as exc:
+                self.show_notification("No se pudo abrir la vista previa", str(exc), "#ff9b91")
+                return
+            self.refresh_widgets()
+            self.show_notification("Vista previa abierta", "Se abrió en tu navegador. El servidor queda activo hasta que pulses Desactivar.", GREEN)
+
+    def copy_widget_url(self, widget_id):
+        if widget_id not in self.widget_servers:
+            self.show_notification("Activa el widget primero", "Actívalo para habilitar la copia de su URL.", MUTED)
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.widget_url(widget_id))
+        self.root.update_idletasks()
+        self.show_notification("URL copiada", "Pégala en TikTok LIVE Studio como una fuente Link.", GREEN)
+
     def install_update(self, info):
         if not getattr(sys, "frozen", False):
             self.add_event("actualización", {"message": "La actualización se aplica desde la app instalada (.exe)."})
@@ -448,7 +619,9 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
         if self.connected: return
         if websocket is None:
             self.add_event("aviso", {"message": "Instala dependencias con instalar.bat y vuelve a abrir la app"})
+            self.show_notification("Falta una dependencia", "Reinstala Maki desde el instalador oficial para incluir el componente de conexión.", "#ff9b91")
             return
+        self.connect_button.config(text="Conectando…", state="disabled")
         self.state_value.config(text="Conectando…")
         self.state_caption.config(text="ABRIENDO CANAL LOCAL", fg=ACCENT)
         threading.Thread(target=self.listen, daemon=True).start()
@@ -483,6 +656,8 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
             kind, data = self.messages.get()
             if kind == "connected":
                 self.connected = True
+                self.connect_button.pack_forget()
+                self.disconnect_button.pack(side="left", padx=4)
                 self.status.config(text="●  CONECTADO", bg="#14271f", fg=GREEN)
                 self.state_value.config(text="Conectado")
                 self.state_caption.config(text="CANAL LOCAL ACTIVO", fg=GREEN)
@@ -519,6 +694,9 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                 self.add_event("conexión", {"message": "No se pudo conectar. Comprueba que TikFinity Desktop esté abierto."})
             elif kind == "disconnected":
                 self.connected = False
+                self.disconnect_button.pack_forget()
+                self.connect_button.config(text="Conectar", state="normal")
+                self.connect_button.pack(side="left", padx=4)
                 self.status.config(text="●  DESCONECTADO", bg="#26191f", fg="#ff8c9b")
                 if self.state_value.cget("text") in ("Conectado", "Conectando…"):
                     self.state_value.config(text="Desconectado")
@@ -534,7 +712,15 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
         for item in children[40:]: self.table.delete(item)
 
     def close(self):
-        self.disconnect(); self.root.destroy()
+        self.disconnect()
+        for state in list(self.widget_servers.values()):
+            try:
+                state["server"].shutdown()
+                state["server"].server_close()
+            except OSError:
+                pass
+        self.widget_servers.clear()
+        self.root.destroy()
 
 
 if __name__ == "__main__":
