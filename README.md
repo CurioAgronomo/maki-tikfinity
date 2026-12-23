@@ -4,7 +4,7 @@ App personal de escritorio para Windows, conectada al Event API local de TikFini
 
 ## Instalación
 
-Descarga `MakiTikFinity-Setup-1.6.2.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
+Descarga `MakiTikFinity-Setup-1.6.3.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
 
 ## Actualizaciones
 
@@ -12,7 +12,7 @@ Maki revisa la versión estable publicada en GitHub. Cuando haya una nueva versi
 
 ## Widgets
 
-En **Widgets**, pulsa **Añadir widget** y selecciona una carpeta que tenga `index.html` en su nivel principal. Maki copia esa carpeta a tu biblioteca local. Usa **Previsualizar** para abrirla en el navegador; Maki comprueba mediante una solicitud HTTP local que el servidor entregue el archivo antes de abrir la vista previa. Si falla, Maki muestra el motivo. Usa **Activar** y luego **Copiar URL** para agregarla a TikTok LIVE Studio como fuente **Link**. El servidor escucha únicamente en `127.0.0.1`. Pulsa **Desactivar** al terminar.
+En **Widgets**, pulsa **Añadir widget** y selecciona una carpeta que tenga `index.html` en su nivel principal. Maki copia esa carpeta a tu biblioteca local. Usa **Previsualizar** para abrirla en el navegador; Maki comprueba mediante una solicitud HTTP local que el servidor entregue el archivo antes de abrir la vista previa. Cada widget recibe un puerto local libre automáticamente. Si falla, Maki muestra el motivo. Usa **Activar** y luego **Copiar URL** para agregarla a TikTok LIVE Studio como fuente **Link**. El servidor escucha únicamente en `127.0.0.1`. Pulsa **Desactivar** al terminar.
 
 El widget REY-TREX personal del Owner se carga desde su carpeta local de Windows y no forma parte del instalador ni de la descarga pública. Otros usuarios solo verán los widgets de su propio perfil de Windows.
 
@@ -26,3 +26,4 @@ Abre TikFinity Desktop en esta computadora y pulsa **Conectar**. El botón **Eve
 - Paquetes: `pip install -r requirements.txt`.
 - Compilación portable: `python -m PyInstaller --noconfirm --windowed --onedir --name MakiTikFinity --icon maki.ico --add-data "maki.ico;." app.py`.
 - Compilación del instalador: instala Inno Setup y compila `MakiTikFinity.iss` desde esta carpeta.
+

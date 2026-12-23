@@ -27,8 +27,7 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.6.2"
-WIDGET_BASE_PORT = 8766
+APP_VERSION = "1.6.3"
 OWNER_WIDGET_DIRECTORY = os.path.join(
     os.path.expanduser("~"), "Documents", "Codex", "2026-12-07", "mak", "outputs", "REY-TREX-Widget")
 USER_WIDGETS_DIRECTORY = os.path.join(
@@ -488,8 +487,10 @@ class TikfinityDesk:
         widget = next((item for item in self.widget_items if item["id"] == widget_id), None)
         if not widget:
             raise ValueError("No se encontró ese widget.")
-        port = WIDGET_BASE_PORT + self.widget_items.index(widget)
-        return f"http://127.0.0.1:{port}/index.html"
+        state = self.widget_servers.get(widget_id)
+        if not state:
+            raise ValueError("Activa el widget para obtener su URL.")
+        return f"http://127.0.0.1:{state['port']}/index.html"
 
     def start_widget(self, widget_id):
         widget = next((item for item in self.widget_items if item["id"] == widget_id), None)
@@ -501,15 +502,15 @@ class TikfinityDesk:
             return False
         if widget_id in self.widget_servers:
             return True
-        port = WIDGET_BASE_PORT + self.widget_items.index(widget)
         try:
             handler = partial(SimpleHTTPRequestHandler, directory=widget["path"])
-            server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+            # Let Windows choose a free loopback port to avoid conflicts with other apps/widgets.
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            port = server.server_port
             server.daemon_threads = True
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()
-            # Wait for the local HTTP listener before reporting the widget as active.
-            # Preview browsers can otherwise race the server thread on first launch.
+            # Confirm the local server responds before reporting the widget as active.
             ready = False
             startup_detail = "No se recibió respuesta HTTP."
             for _ in range(12):

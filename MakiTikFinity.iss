@@ -1,5 +1,5 @@
 #define AppName "Maki TikFinity"
-#define AppVersion "1.6.2"
+#define AppVersion "1.6.3"
 #define AppPublisher "CurioAgronomo"
 #define AppExeName "MakiTikFinity.exe"
 
@@ -15,8 +15,8 @@ PrivilegesRequired=lowest
 WizardStyle=modern
 SetupIconFile=maki.ico
 UninstallDisplayIcon={app}\{#AppExeName}
-OutputDir=dist_v162
-OutputBaseFilename=MakiTikFinity-Setup-1.6.2
+OutputDir=dist_v163
+OutputBaseFilename=MakiTikFinity-Setup-1.6.3
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64
@@ -31,7 +31,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Accesos directos:"; Flags: unchecked
 
 [Files]
-Source: "dist_v162\MakiTikFinity\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist_v163\MakiTikFinity\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Maki TikFinity"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
@@ -39,3 +39,4 @@ Name: "{autodesktop}\Maki TikFinity"; Filename: "{app}\{#AppExeName}"; WorkingDi
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Iniciar Maki TikFinity"; Flags: postinstall nowait skipifsilent
+
