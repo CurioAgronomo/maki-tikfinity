@@ -4,11 +4,15 @@ App personal de escritorio para Windows, conectada al Event API local de TikFini
 
 ## Instalación
 
-Descarga `MakiTikFinity-Setup-1.5.0.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
+Descarga `MakiTikFinity-Setup-1.5.1.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
 
 ## Actualizaciones
 
 Maki revisa la versión estable publicada en GitHub. Cuando haya una nueva versión, pulsa **Buscar actualizaciones** y acepta la instalación. El actualizador descarga el ZIP de la aplicación, prepara los archivos y reinicia Maki en la carpeta instalada. El instalador `.exe` es para la primera instalación; las actualizaciones usan el ZIP.
+
+## Widgets
+
+La sección Widgets reúne el futuro catálogo de overlays para TikTok LIVE. Alertas, chat y metas aparecen como en preparación; aún no generan enlaces ni overlays utilizables.
 
 ## Conexión
 

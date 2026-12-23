@@ -20,7 +20,7 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 # Set this to "owner/repository" after creating the GitHub repository.
 GITHUB_REPOSITORY = "CurioAgronomo/maki-tikfinity"
 BG = "#08110e"
@@ -78,7 +78,7 @@ class TikfinityDesk:
         self.label(names, "TIKFINITY", 8, ACCENT, "bold").pack(anchor="w")
         self.label(rail, "STUDIO", 8, MUTED, "bold").pack(anchor="w", padx=21, pady=(0, 10))
         self.nav_buttons = {}
-        for key, glyph, text in (("control", "◈", "Centro de control"), ("connection", "◉", "Conexión"), ("activity", "▤", "Actividad")):
+        for key, glyph, text in (("control", "◈", "Centro de control"), ("connection", "◉", "Conexión"), ("widgets", "▦", "Widgets"), ("activity", "▤", "Actividad")):
             item = tk.Button(rail, text=f"{glyph}   {text}", anchor="w", command=lambda section=key: self.show_section(section),
                              bg="#1a2a20" if key == "control" else "#0c1511",
                              fg=TEXT if key == "control" else MUTED,
@@ -106,6 +106,22 @@ class TikfinityDesk:
 
         content = tk.Frame(page, bg=BG)
         content.pack(fill="both", expand=True)
+        overview = tk.Frame(content, bg=PANEL, padx=22, pady=19,
+                            highlightthickness=1, highlightbackground=EDGE)
+        self.overview_panel = overview
+        overview_top = tk.Frame(overview, bg=PANEL); overview_top.pack(fill="x")
+        overview_copy = tk.Frame(overview_top, bg=PANEL); overview_copy.pack(side="left", fill="x", expand=True)
+        self.label(overview_copy, "00  /  LIVE COMMAND", 8, ACCENT, "bold").pack(anchor="w")
+        self.label(overview_copy, "Centro de control", 20, TEXT, "bold").pack(anchor="w", pady=(5, 2))
+        self.label(overview_copy, "Resumen de tu sesión, actividad y herramientas de Maki.", 9, MUTED).pack(anchor="w")
+        self.session_badge = tk.Label(overview_top, text="●  SESIÓN LOCAL", bg="#14271f", fg=GREEN,
+                                      font=("Segoe UI", 8, "bold"), padx=11, pady=8)
+        self.session_badge.pack(side="right", padx=(12, 0))
+        overview_actions = tk.Frame(overview, bg=PANEL); overview_actions.pack(fill="x", pady=(15, 0))
+        self.button(overview_actions, "◉  Abrir conexión", lambda: self.show_section("connection"), CARD, TEXT).pack(side="left", padx=(0, 7))
+        self.button(overview_actions, "▦  Explorar widgets", lambda: self.show_section("widgets"), CARD, ACCENT).pack(side="left")
+        overview.pack(fill="x", pady=(0, 12))
+
         hero = tk.Frame(content, bg=PANEL, padx=22, pady=17,
                         highlightthickness=1, highlightbackground=EDGE)
         self.connection_panel = hero
@@ -139,6 +155,36 @@ class TikfinityDesk:
         self.button(tools, "＋  Lanzar evento de prueba",
                     lambda: self.add_event("chat", {"user": "Maki", "comment": "¡Probando la conexión!"}),
                     CARD, TEXT).pack(side="left", padx=(0, 7))
+
+        widgets = tk.Frame(content, bg=BG)
+        self.widgets_panel = widgets
+        widget_header = tk.Frame(widgets, bg=BG); widget_header.pack(fill="x", pady=(2, 12))
+        widget_titles = tk.Frame(widget_header, bg=BG); widget_titles.pack(side="left")
+        self.label(widget_titles, "03  /  OVERLAY WORKSHOP", 8, ACCENT, "bold").pack(anchor="w")
+        self.label(widget_titles, "Tus widgets", 19, TEXT, "bold").pack(anchor="w", pady=(3, 0))
+        tk.Label(widget_header, text="0 ACTIVOS", bg="#17251b", fg=GREEN,
+                 font=("Segoe UI", 8, "bold"), padx=10, pady=7).pack(side="right", pady=(10, 0))
+        widget_intro = tk.Frame(widgets, bg=PANEL, padx=20, pady=18,
+                                highlightthickness=1, highlightbackground=EDGE)
+        widget_intro.pack(fill="x", pady=(0, 12))
+        self.label(widget_intro, "✦", 19, ACCENT, "bold").pack(anchor="w")
+        self.label(widget_intro, "Tu espacio creativo empieza aquí", 15, TEXT, "bold").pack(anchor="w", pady=(4, 3))
+        self.label(widget_intro, "Desde aquí podrás administrar overlays para TikTok LIVE. Primero conecta TikFinity para preparar la base.", 9, MUTED).pack(anchor="w")
+        self.button(widget_intro, "◉  Ir a conexión", lambda: self.show_section("connection"), CARD, TEXT).pack(anchor="w", pady=(13, 0))
+        catalog = tk.Frame(widgets, bg=BG); catalog.pack(fill="both", expand=True)
+        self.widget_cards = []
+        for glyph, name, detail in (("✧", "Alertas de LIVE", "Regalos, likes y seguidores"),
+                                    ("▤", "Chat en pantalla", "Mensajes recientes del directo"),
+                                    ("◈", "Meta de regalos", "Progreso hacia una meta del LIVE")):
+            card = tk.Frame(catalog, bg=PANEL, padx=15, pady=14,
+                            highlightthickness=1, highlightbackground=EDGE)
+            card.pack(side="left", fill="both", expand=True, padx=(0, 9))
+            self.label(card, glyph, 16, ACCENT, "bold").pack(anchor="w")
+            self.label(card, name, 11, TEXT, "bold").pack(anchor="w", pady=(8, 3))
+            self.label(card, detail, 8, MUTED).pack(anchor="w")
+            tk.Label(card, text="EN PREPARACIÓN", bg="#242218", fg=ACCENT,
+                     font=("Segoe UI", 7, "bold"), padx=8, pady=5).pack(anchor="w", pady=(12, 0))
+            self.widget_cards.append(card)
 
         bottom = tk.Frame(content, bg=PANEL, padx=14, pady=12,
                           highlightthickness=1, highlightbackground=EDGE)
@@ -186,24 +232,27 @@ class TikfinityDesk:
         self.root.bind("<Return>", lambda _e: self.connect())
 
     def show_section(self, section):
-        for widget in (self.connection_panel, self.metrics_panel, self.quick_panel, self.activity_panel):
+        for widget in (self.overview_panel, self.connection_panel, self.metrics_panel,
+                       self.quick_panel, self.widgets_panel, self.activity_panel):
             widget.pack_forget()
         for key, button in self.nav_buttons.items():
             button.config(bg="#1a2a20" if key == section else "#0c1511",
                           fg=TEXT if key == section else MUTED,
                           font=("Segoe UI", 9, "bold" if key == section else "normal"))
         if section == "control":
-            self.connection_panel.pack(fill="x", pady=(0, 12))
+            self.overview_panel.pack(fill="x", pady=(0, 12))
             self.metrics_panel.pack(fill="x", pady=(0, 12))
-            self.quick_panel.pack(fill="x", pady=(0, 12))
             self.activity_panel.pack(fill="both", expand=True)
-            self.page_title.config(text="Tu directo, bajo control.")
+            self.page_title.config(text="Resumen de tu sesión")
         elif section == "connection":
             self.connection_panel.pack(fill="x", pady=(0, 12))
             self.metrics_panel.pack(fill="x", pady=(0, 12))
             self.quick_panel.pack(fill="x", pady=(0, 12))
             self.page_title.config(text="Conexión con TikFinity")
             self.connect_button.focus_set()
+        elif section == "widgets":
+            self.widgets_panel.pack(fill="both", expand=True)
+            self.page_title.config(text="Widgets para tus directos")
         else:
             self.activity_panel.pack(fill="both", expand=True)
             self.page_title.config(text="Actividad del directo")
