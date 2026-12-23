@@ -1,4 +1,5 @@
 import json
+import http.client
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import math
@@ -26,7 +27,7 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.6.1"
+APP_VERSION = "1.6.2"
 WIDGET_BASE_PORT = 8766
 OWNER_WIDGET_DIRECTORY = os.path.join(
     os.path.expanduser("~"), "Documents", "Codex", "2026-12-07", "mak", "outputs", "REY-TREX-Widget")
@@ -510,19 +511,28 @@ class TikfinityDesk:
             # Wait for the local HTTP listener before reporting the widget as active.
             # Preview browsers can otherwise race the server thread on first launch.
             ready = False
+            startup_detail = "No se recibió respuesta HTTP."
             for _ in range(12):
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.35)
                 try:
-                    check_url = f"http://127.0.0.1:{port}/index.html"
-                    with urllib.request.urlopen(check_url, timeout=0.25) as response:
-                        response.read(1)
-                        ready = True
+                    connection.request("GET", "/index.html")
+                    response = connection.getresponse()
+                    response.read(1)
+                    if response.status != 200:
+                        startup_detail = f"El widget respondió con HTTP {response.status}."
+                        connection.close()
                         break
-                except (OSError, urllib.error.URLError):
+                    connection.close()
+                    ready = True
+                    break
+                except (OSError, http.client.HTTPException) as exc:
+                    startup_detail = str(exc)
+                    connection.close()
                     time.sleep(0.1)
             if not ready:
                 server.shutdown()
                 server.server_close()
-                self.show_notification("El widget no respondió", "No se pudo iniciar su servidor local. Vuelve a activarlo e inténtalo otra vez.", "#ff9b91", 7000)
+                self.show_notification("El widget no respondió", f"No se pudo iniciar su servidor local: {startup_detail}", "#ff9b91", 7000)
                 return False
             self.widget_servers[widget_id] = {"server": server, "thread": worker, "port": port}
             return True
