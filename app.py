@@ -1,5 +1,4 @@
 import json
-import http.client
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import math
@@ -27,7 +26,7 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.6.3"
+APP_VERSION = "1.6.4"
 OWNER_WIDGET_DIRECTORY = os.path.join(
     os.path.expanduser("~"), "Documents", "Codex", "2026-12-07", "mak", "outputs", "REY-TREX-Widget")
 USER_WIDGETS_DIRECTORY = os.path.join(
@@ -508,32 +507,18 @@ class TikfinityDesk:
             server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
             port = server.server_port
             server.daemon_threads = True
-            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            server_ready = threading.Event()
+
+            def serve_widget():
+                server_ready.set()
+                server.serve_forever(poll_interval=0.05)
+
+            worker = threading.Thread(target=serve_widget, daemon=True)
             worker.start()
-            # Confirm the local server responds before reporting the widget as active.
-            ready = False
-            startup_detail = "No se recibió respuesta HTTP."
-            for _ in range(12):
-                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.35)
-                try:
-                    connection.request("GET", "/index.html")
-                    response = connection.getresponse()
-                    response.read(1)
-                    if response.status != 200:
-                        startup_detail = f"El widget respondió con HTTP {response.status}."
-                        connection.close()
-                        break
-                    connection.close()
-                    ready = True
-                    break
-                except (OSError, http.client.HTTPException) as exc:
-                    startup_detail = str(exc)
-                    connection.close()
-                    time.sleep(0.1)
-            if not ready:
+            if not server_ready.wait(timeout=2):
                 server.shutdown()
                 server.server_close()
-                self.show_notification("El widget no respondió", f"No se pudo iniciar su servidor local: {startup_detail}", "#ff9b91", 7000)
+                self.show_notification("El widget no respondió", "El servidor local no pudo iniciar su hilo de atención.", "#ff9b91", 7000)
                 return False
             self.widget_servers[widget_id] = {"server": server, "thread": worker, "port": port}
             return True
