@@ -26,7 +26,7 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.6.4"
+APP_VERSION = "1.6.6"
 OWNER_WIDGET_DIRECTORY = os.path.join(
     os.path.expanduser("~"), "Documents", "Codex", "2026-12-07", "mak", "outputs", "REY-TREX-Widget")
 USER_WIDGETS_DIRECTORY = os.path.join(
@@ -42,6 +42,12 @@ ACCENT = "#d9b85f"
 GREEN = "#69d693"
 GREEN_DARK = "#173a2a"
 EDGE = "#26392d"
+
+
+class WidgetRequestHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        # Windowed builds have no stderr. HTTP responses must not depend on it.
+        pass
 
 
 class TikfinityDesk:
@@ -502,7 +508,7 @@ class TikfinityDesk:
         if widget_id in self.widget_servers:
             return True
         try:
-            handler = partial(SimpleHTTPRequestHandler, directory=widget["path"])
+            handler = partial(WidgetRequestHandler, directory=widget["path"])
             # Let Windows choose a free loopback port to avoid conflicts with other apps/widgets.
             server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
             port = server.server_port
@@ -520,7 +526,7 @@ class TikfinityDesk:
                 server.server_close()
                 self.show_notification("El widget no respondió", "El servidor local no pudo iniciar su hilo de atención.", "#ff9b91", 7000)
                 return False
-            self.widget_servers[widget_id] = {"server": server, "thread": worker, "port": port}
+            self.widget_servers[widget_id] = {"kind": "python", "server": server, "thread": worker, "port": port}
             return True
         except OSError as exc:
             if getattr(exc, "winerror", None) == 10048 or getattr(exc, "errno", None) == 98:
@@ -532,9 +538,7 @@ class TikfinityDesk:
 
     def toggle_widget(self, widget_id):
         if widget_id in self.widget_servers:
-            server = self.widget_servers.pop(widget_id)["server"]
-            server.shutdown()
-            server.server_close()
+            self.stop_widget_server(self.widget_servers.pop(widget_id))
             self.add_event("widget", {"message": "Widget desactivado."})
             self.show_notification("Widget apagado", "Su enlace local ya no está disponible.", ACCENT)
         elif self.start_widget(widget_id):
@@ -542,6 +546,12 @@ class TikfinityDesk:
             self.show_notification("Widget activo", "Ya puedes copiar su URL y agregarla como fuente Link en LIVE Studio.", GREEN)
         self.refresh_widgets()
 
+    @staticmethod
+    def stop_widget_server(state):
+        server = state.get("server")
+        if server:
+            server.shutdown()
+            server.server_close()
     def preview_widget(self, widget_id):
         if self.start_widget(widget_id):
             try:
@@ -728,9 +738,8 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
         self.disconnect()
         for state in list(self.widget_servers.values()):
             try:
-                state["server"].shutdown()
-                state["server"].server_close()
-            except OSError:
+                self.stop_widget_server(state)
+            except (OSError, subprocess.SubprocessError):
                 pass
         self.widget_servers.clear()
         self.root.destroy()
