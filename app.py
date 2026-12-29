@@ -18,7 +18,7 @@ import uuid
 import webbrowser
 import tkinter as tk
 from datetime import datetime
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 try:
     import websocket
@@ -26,11 +26,13 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.6.6"
+APP_VERSION = "1.6.7"
 OWNER_WIDGET_DIRECTORY = os.path.join(
     os.path.expanduser("~"), "Documents", "Codex", "2026-12-07", "mak", "outputs", "REY-TREX-Widget")
 USER_WIDGETS_DIRECTORY = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "MakiTikFinity", "Widgets")
+WIDGET_ARCHIVE_DIRECTORY = os.path.join(os.path.dirname(USER_WIDGETS_DIRECTORY), "WidgetArchive")
+OWNER_HIDDEN_FILE = os.path.join(os.path.dirname(USER_WIDGETS_DIRECTORY), "owner-widget-hidden")
 # Set this to "owner/repository" after creating the GitHub repository.
 GITHUB_REPOSITORY = "CurioAgronomo/maki-tikfinity"
 BG = "#08110e"
@@ -83,7 +85,7 @@ class TikfinityDesk:
 
     def load_widgets(self):
         items = []
-        if self.is_owner:
+        if self.is_owner and not os.path.isfile(OWNER_HIDDEN_FILE):
             items.append({"id": "owner-rey-trex", "name": "REY-TREX Widget",
                           "path": OWNER_WIDGET_DIRECTORY, "owner": True,
                           "detail": "Tu overlay personal: regalos, follows, shares y likes."})
@@ -207,6 +209,7 @@ class TikfinityDesk:
                                    fg=ACCENT if self.is_owner else MUTED,
                                    font=("Segoe UI", 8, "bold"), padx=10, pady=7)
         self.role_badge.pack(side="left", padx=(0, 8))
+        self.button(header_actions, "Restaurar", self.restore_widget, CARD, TEXT).pack(side="left", padx=(0, 8))
         self.button(header_actions, "＋  Añadir widget", self.add_widget, ACCENT, "#172014").pack(side="left")
         self.widget_list_area = tk.Frame(widgets, bg=BG)
         self.widget_list_area.pack(fill="both", expand=True)
@@ -461,7 +464,9 @@ class TikfinityDesk:
             copy_url = self.button(actions, "••••••••  ·  Copiar URL",
                                    lambda wid=widget_id: self.copy_widget_url(wid), CARD, TEXT)
             copy_url.config(state="normal" if active else "disabled", disabledforeground=MUTED)
-            copy_url.pack(side="left")
+            copy_url.pack(side="left", padx=(0, 7))
+            self.button(actions, "Eliminar", lambda wid=widget_id: self.remove_widget(wid),
+                        CARD, "#ff9b91").pack(side="left")
             self.widget_ui[widget_id] = {"status": status, "toggle": toggle, "copy": copy_url}
 
     def add_widget(self):
@@ -487,6 +492,95 @@ class TikfinityDesk:
                                   "detail": "Widget añadido a tu biblioteca local."})
         self.refresh_widgets()
         self.show_notification("Widget añadido", "Ya puedes previsualizarlo o activarlo para TikTok LIVE Studio.", GREEN)
+
+    def remove_widget(self, widget_id):
+        widget = next((item for item in self.widget_items if item["id"] == widget_id), None)
+        if not widget:
+            return
+        detail = ("Se ocultará de la biblioteca. La carpeta personal se conservará."
+                  if widget["owner"] else
+                  "La copia de la biblioteca se moverá al archivo de widgets eliminados. Puedes restaurarla.")
+        if not messagebox.askyesno("Eliminar widget", f"¿Eliminar {widget['name']}?\n\n{detail}", parent=self.root):
+            return
+        if widget_id in self.widget_servers:
+            self.stop_widget_server(self.widget_servers.pop(widget_id))
+        try:
+            if widget["owner"]:
+                os.makedirs(os.path.dirname(OWNER_HIDDEN_FILE), exist_ok=True)
+                with open(OWNER_HIDDEN_FILE, "w", encoding="utf-8") as marker:
+                    marker.write("hidden")
+            else:
+                source = os.path.realpath(widget["path"])
+                library = os.path.realpath(USER_WIDGETS_DIRECTORY)
+                if os.path.dirname(source) != library or os.path.islink(widget["path"]):
+                    raise OSError("La carpeta no pertenece a la biblioteca de Maki.")
+                os.makedirs(WIDGET_ARCHIVE_DIRECTORY, exist_ok=True)
+                destination = os.path.join(WIDGET_ARCHIVE_DIRECTORY, os.path.basename(source))
+                if os.path.exists(destination):
+                    destination += "-" + uuid.uuid4().hex[:8]
+                shutil.move(source, destination)
+        except OSError as exc:
+            self.refresh_widgets()
+            self.show_notification("No se pudo eliminar", str(exc), "#ff9b91", 8000)
+            return
+        self.widget_items.remove(widget)
+        self.refresh_widgets()
+        self.show_notification("Widget eliminado", "Puedes recuperarlo desde Restaurar.", ACCENT)
+
+    def restore_widget(self):
+        archived = []
+        if os.path.isdir(WIDGET_ARCHIVE_DIRECTORY):
+            archived = [name for name in sorted(os.listdir(WIDGET_ARCHIVE_DIRECTORY))
+                        if os.path.isdir(os.path.join(WIDGET_ARCHIVE_DIRECTORY, name))
+                        and not os.path.islink(os.path.join(WIDGET_ARCHIVE_DIRECTORY, name))]
+        choices = ([(None, "REY-TREX Widget (personal)")]
+                   if self.is_owner and os.path.isfile(OWNER_HIDDEN_FILE) else [])
+        choices.extend((name, name) for name in archived)
+        if not choices:
+            self.show_notification("Sin widgets eliminados", "No hay widgets disponibles para restaurar.", MUTED)
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Restaurar widget")
+        dialog.configure(bg=PANEL)
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        self.label(dialog, "Elige un widget para restaurar", 13, TEXT, "bold").pack(padx=18, pady=(16, 8))
+        listing = tk.Listbox(dialog, bg=CARD, fg=TEXT, selectbackground=GREEN_DARK,
+                             selectforeground=TEXT, width=44, height=min(8, len(choices)),
+                             exportselection=False, font=("Segoe UI", 10))
+        listing.pack(padx=18, pady=5)
+        for _, name in choices:
+            listing.insert("end", name)
+        listing.selection_set(0)
+
+        def restore_selected():
+            selected = listing.curselection()
+            if not selected:
+                return
+            name = choices[selected[0]][0]
+            try:
+                if name is None:
+                    os.remove(OWNER_HIDDEN_FILE)
+                else:
+                    source = os.path.join(WIDGET_ARCHIVE_DIRECTORY, name)
+                    os.makedirs(USER_WIDGETS_DIRECTORY, exist_ok=True)
+                    destination = os.path.join(USER_WIDGETS_DIRECTORY, name)
+                    if os.path.exists(destination):
+                        raise OSError("Ya existe un widget con ese nombre en la biblioteca.")
+                    shutil.move(source, destination)
+            except OSError as exc:
+                messagebox.showerror("No se pudo restaurar", str(exc), parent=dialog)
+                return
+            self.widget_items = self.load_widgets()
+            self.refresh_widgets()
+            dialog.destroy()
+            self.show_notification("Widget restaurado", "Ya aparece en tu biblioteca.", GREEN)
+
+        actions = tk.Frame(dialog, bg=PANEL)
+        actions.pack(pady=(8, 16))
+        self.button(actions, "Restaurar", restore_selected, ACCENT, "#172014").pack(side="left", padx=4)
+        self.button(actions, "Cancelar", dialog.destroy, CARD, TEXT).pack(side="left", padx=4)
+        dialog.grab_set()
 
     def widget_url(self, widget_id):
         widget = next((item for item in self.widget_items if item["id"] == widget_id), None)

@@ -4,7 +4,7 @@ App personal de escritorio para Windows, conectada al Event API local de TikFini
 
 ## Instalación
 
-Descarga `MakiTikFinity-Setup-1.6.6.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
+Descarga `MakiTikFinity-Setup-1.6.7.exe`, ejecútalo y sigue los pasos. Se instala solo para tu usuario en `%LOCALAPPDATA%\Programs\MakiTikFinity`, añade Maki al menú Inicio y permite crear un acceso directo en el escritorio.
 
 ## Actualizaciones
 
@@ -12,7 +12,7 @@ Maki revisa la versión estable publicada en GitHub. Cuando haya una nueva versi
 
 ## Widgets
 
-En **Widgets**, pulsa **Añadir widget** y selecciona una carpeta que tenga `index.html` en su nivel principal. Maki copia esa carpeta a tu biblioteca local. Usa **Previsualizar** para abrirla en el navegador; Cada widget recibe un puerto local libre automáticamente. Maki inicia el servidor de forma directa y abre la vista previa. Usa **Activar** y luego **Copiar URL** para agregarla a TikTok LIVE Studio como fuente **Link**. El servidor escucha únicamente en `127.0.0.1`. El servidor de Maki entrega los archivos del overlay y sus imágenes sin requerir una consola. Pulsa **Desactivar** al terminar.
+En **Widgets**, pulsa **Añadir widget** y selecciona una carpeta que tenga `index.html` en su nivel principal. Maki copia esa carpeta a tu biblioteca local. Usa **Previsualizar** para abrirla en el navegador; Cada widget recibe un puerto local libre automáticamente. Maki inicia el servidor de forma directa y abre la vista previa. Usa **Activar** y luego **Copiar URL** para agregarla a TikTok LIVE Studio como fuente **Link**. El servidor escucha únicamente en `127.0.0.1`. El servidor de Maki entrega los archivos del overlay y sus imágenes sin requerir una consola. Pulsa **Desactivar** al terminar. Usa **Eliminar** para quitar un widget de la biblioteca y **Restaurar** para recuperarlo. Los widgets importados se archivan y el widget personal se oculta sin borrar su carpeta original.
 
 El widget REY-TREX personal del Owner se carga desde su carpeta local de Windows y no forma parte del instalador ni de la descarga pública. Otros usuarios solo verán los widgets de su propio perfil de Windows.
 
