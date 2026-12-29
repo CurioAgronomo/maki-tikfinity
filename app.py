@@ -19,6 +19,7 @@ import webbrowser
 import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
+from user_sounds import JoinListener, SoundLibrary, SoundPanel
 
 try:
     import websocket
@@ -26,7 +27,7 @@ except ImportError:
     websocket = None
 
 URL = "ws://127.0.0.1:21213/"
-APP_VERSION = "1.6.7"
+APP_VERSION = "1.6.8"
 OWNER_WIDGET_DIRECTORY = os.path.join(
     os.path.expanduser("~"), "Documents", "Codex", "2026-12-07", "mak", "outputs", "REY-TREX-Widget")
 USER_WIDGETS_DIRECTORY = os.path.join(
@@ -72,7 +73,15 @@ class TikfinityDesk:
         self.widget_items = self.load_widgets()
         self.widget_servers = {}
         self.widget_ui = {}
+        self.sound_library = SoundLibrary(os.path.join(os.path.dirname(USER_WIDGETS_DIRECTORY), "UserSounds"), self.messages)
+        self.join_listener = JoinListener(self.sound_library.directory, self.messages)
         self.build()
+        if self.join_listener.token_file.exists() and not (self.sound_library.directory / "joins-paused").exists():
+            try:
+                self.join_listener.start()
+            except OSError as exc:
+                self.root.after(1000, lambda error=str(exc): self.show_notification(
+                    "Entradas sin conexión", error, "#ff9b91", 8000))
         self.root.after(120, self.poll)
         self.root.after(33, self.animate_status)
         self.root.after(1800, self.check_updates)
@@ -116,7 +125,7 @@ class TikfinityDesk:
         self.label(names, "TIKFINITY", 8, ACCENT, "bold").pack(anchor="w")
         self.label(rail, "STUDIO", 8, MUTED, "bold").pack(anchor="w", padx=21, pady=(0, 10))
         self.nav_buttons = {}
-        for key, glyph, text in (("control", "◈", "Centro de control"), ("connection", "◉", "Conexión"), ("widgets", "▦", "Widgets"), ("activity", "▤", "Actividad")):
+        for key, glyph, text in (("control", "◈", "Centro de control"), ("connection", "◉", "Conexión"), ("widgets", "▦", "Widgets"), ("sounds", "♫", "Sonidos"), ("activity", "▤", "Actividad")):
             item = tk.Button(rail, text=f"{glyph}   {text}", anchor="w", command=lambda section=key: self.show_section(section),
                              bg="#1a2a20" if key == "control" else "#0c1511",
                              fg=TEXT if key == "control" else MUTED,
@@ -144,6 +153,9 @@ class TikfinityDesk:
 
         content = tk.Frame(page, bg=BG)
         content.pack(fill="both", expand=True)
+        self.sound_panel = SoundPanel(content, self.sound_library,
+                                      (BG, PANEL, CARD, TEXT, MUTED, ACCENT, GREEN),
+                                      self.show_notification, self.configure_joins)
         overview = tk.Frame(content, bg=PANEL, padx=22, pady=19,
                             highlightthickness=1, highlightbackground=EDGE)
         self.overview_panel = overview
@@ -271,7 +283,7 @@ class TikfinityDesk:
 
     def show_section(self, section):
         for widget in (self.overview_panel, self.connection_panel, self.metrics_panel,
-                       self.quick_panel, self.widgets_panel, self.activity_panel):
+                       self.quick_panel, self.widgets_panel, self.sound_panel.frame, self.activity_panel):
             widget.pack_forget()
         for key, button in self.nav_buttons.items():
             button.config(bg="#1a2a20" if key == section else "#0c1511",
@@ -291,6 +303,9 @@ class TikfinityDesk:
         elif section == "widgets":
             self.widgets_panel.pack(fill="both", expand=True)
             self.page_title.config(text="Widgets para tus directos")
+        elif section == "sounds":
+            self.sound_panel.frame.pack(fill="both", expand=True)
+            self.page_title.config(text="Sonidos por usuario")
         else:
             self.activity_panel.pack(fill="both", expand=True)
             self.page_title.config(text="Actividad del directo")
@@ -468,6 +483,51 @@ class TikfinityDesk:
             self.button(actions, "Eliminar", lambda wid=widget_id: self.remove_widget(wid),
                         CARD, "#ff9b91").pack(side="left")
             self.widget_ui[widget_id] = {"status": status, "toggle": toggle, "copy": copy_url}
+
+    def configure_joins(self):
+        try:
+            self.join_listener.start()
+            (self.sound_library.directory / "joins-paused").unlink(missing_ok=True)
+        except OSError as exc:
+            self.show_notification("No se pudieron conectar las entradas", str(exc), "#ff9b91", 8000)
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Configurar entradas en TikFinity")
+        dialog.configure(bg=PANEL)
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        self.label(dialog, "Conectar entradas de TikFinity", 14, TEXT, "bold").pack(
+            anchor="w", padx=20, pady=(16, 7))
+        instructions = ("1. En TikFinity, crea una acción de tipo Trigger Webhook.\n"
+                        "2. Pega la URL que copia este botón. Conserva {username}.\n"
+                        "3. Crea un evento de usuario que entra y asígnale la acción.\n"
+                        "4. Mantén Maki y TikFinity abiertos durante el LIVE.")
+        tk.Label(dialog, text=instructions, bg=PANEL, fg=TEXT, justify="left",
+                 font=("Segoe UI", 10)).pack(anchor="w", padx=20, pady=(0, 10))
+        def copy_template():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.join_listener.url_template())
+            self.root.update_idletasks()
+            self.show_notification("URL copiada", "Pégala en la acción Trigger Webhook de TikFinity.", GREEN)
+        def reset():
+            self.sound_library.reset_session()
+            self.show_notification("Sesión de sonidos reiniciada", "Los usuarios podrán activar su sonido otra vez.", GREEN)
+        def pause():
+            try:
+                (self.sound_library.directory / "joins-paused").touch()
+            except OSError as exc:
+                self.show_notification("No se pudo guardar", str(exc), "#ff9b91")
+                return
+            self.join_listener.close()
+            dialog.destroy()
+            self.show_notification("Entradas pausadas", "Vuelve a configurar entradas para reactivarlas.", ACCENT)
+        row = tk.Frame(dialog, bg=PANEL)
+        row.pack(anchor="w", padx=16, pady=(0, 16))
+        self.button(row, "Copiar URL", copy_template, ACCENT, "#172014").pack(side="left", padx=4)
+        self.button(row, "Reiniciar sesión", reset, CARD, TEXT).pack(side="left", padx=4)
+        self.button(row, "Pausar entradas", pause, CARD, TEXT).pack(side="left", padx=4)
+        self.button(row, "Cerrar", dialog.destroy, CARD, TEXT).pack(side="left", padx=4)
+        dialog.grab_set()
 
     def add_widget(self):
         folder = filedialog.askdirectory(parent=self.root, title="Elige la carpeta de tu widget")
@@ -771,7 +831,12 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
     def poll(self):
         while not self.messages.empty():
             kind, data = self.messages.get()
-            if kind == "connected":
+            if kind == "sound_join":
+                self.sound_library.handle_event("join", {"uniqueId": data})
+            elif kind == "sound_error":
+                self.show_notification("No se pudo reproducir el sonido", data, "#ff9b91", 7000)
+            elif kind == "connected":
+                self.sound_library.reset_session()
                 self.connected = True
                 self.connect_button.pack_forget()
                 self.disconnect_button.pack(side="left", padx=4)
@@ -779,7 +844,11 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                 self.state_value.config(text="Conectado")
                 self.state_caption.config(text="CANAL LOCAL ACTIVO", fg=GREEN)
                 self.add_event("sistema", {"message": "Conexión con TikFinity establecida"})
-            elif kind == "event": self.add_event(data.get("event", "evento"), data.get("data", data))
+            elif kind == "event":
+                if isinstance(data, dict):
+                    event_name, payload = data.get("event", "evento"), data.get("data", data)
+                    self.sound_library.handle_event(event_name, payload)
+                    self.add_event(event_name, payload)
             elif kind == "update_info":
                 self.update_checking = False
                 self.update_button.config(text="↻  Buscar actualizaciones", state="normal")
@@ -810,6 +879,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                 self.state_caption.config(text="TIKFINITY NO RESPONDE", fg="#ff9b91")
                 self.add_event("conexión", {"message": "No se pudo conectar. Comprueba que TikFinity Desktop esté abierto."})
             elif kind == "disconnected":
+                self.sound_library.reset_session()
                 self.connected = False
                 self.disconnect_button.pack_forget()
                 self.connect_button.config(text="Conectar", state="normal")
@@ -830,6 +900,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 
     def close(self):
         self.disconnect()
+        self.join_listener.close()
         for state in list(self.widget_servers.values()):
             try:
                 self.stop_widget_server(state)
